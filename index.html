@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<title>SnapSheet - Photo Sheet PDF Generator</title>
+</head>
+<body class="bg-gray-100 p-6">
+  <div class="max-w-md mx-auto bg-white p-6 rounded-lg shadow-lg">
+    <h2 class="text-2xl font-bold mb-4">SnapSheet - Photo Sheet PDF Generator</h2>
+    
+    <label class="block mb-2">Upload Photo:</label>
+    <input type="file" id="photoInput" accept="image/*" class="mb-4 w-full">
+
+    <label class="block mb-2">Page Size:</label>
+    <select id="pageSelect" class="mb-4 w-full border p-2 rounded">
+      <option value="A4">A4 — 210 × 297 mm</option>
+      <option value="Letter">Letter — 216 × 279 mm</option>
+      <option value="4x6">4 × 6 — 102 × 152 mm</option>
+      <option value="5x7">5 × 7 — 127 × 178 mm</option>
+      <option value="8x10">8 × 10 — 203 × 254 mm</option>
+      <option value="custom">Custom</option>
+    </select>
+    <div id="customPageDiv" class="mb-4 hidden">
+      <input type="number" id="customPageW" placeholder="Width mm" class="border p-1 w-1/2 mr-2">
+      <input type="number" id="customPageH" placeholder="Height mm" class="border p-1 w-1/2">
+    </div>
+
+    <label class="block mb-2">Photo Size:</label>
+    <select id="photoSizeSelect" class="mb-4 w-full border p-2 rounded">
+      <option value="35x45">35 × 45 mm</option>
+      <option value="40x50">40 × 50 mm</option>
+      <option value="50x50">50 × 50 mm</option>
+      <option value="custom">Custom</option>
+    </select>
+    <div id="customPhotoDiv" class="mb-4 hidden">
+      <input type="number" id="customPhotoW" placeholder="Width mm" class="border p-1 w-1/2 mr-2">
+      <input type="number" id="customPhotoH" placeholder="Height mm" class="border p-1 w-1/2">
+    </div>
+
+    <label class="inline-flex items-center mb-4">
+      <input type="checkbox" id="borderCheckbox" class="mr-2"> Draw border around photos
+    </label>
+
+    <button id="generateBtn" class="w-full bg-blue-600 text-white p-3 rounded font-bold mb-2">Generate & Download PDF</button>
+
+    <p id="photoCountMsg" class="text-gray-700 font-medium"></p>
+  </div>
+
+<script>
+const pageSelect = document.getElementById("pageSelect");
+const customPageDiv = document.getElementById("customPageDiv");
+const photoSizeSelect = document.getElementById("photoSizeSelect");
+const customPhotoDiv = document.getElementById("customPhotoDiv");
+const borderCheckbox = document.getElementById("borderCheckbox");
+const photoCountMsg = document.getElementById("photoCountMsg");
+
+// Show/hide custom inputs
+pageSelect.addEventListener("change", ()=>{ customPageDiv.style.display = (pageSelect.value==="custom")?"block":"none"; updatePhotoCount(); });
+photoSizeSelect.addEventListener("change", ()=>{ customPhotoDiv.style.display = (photoSizeSelect.value==="custom")?"block":"none"; updatePhotoCount(); });
+
+// Get page size in mm
+function getPageSize() {
+  let w,h;
+  switch(pageSelect.value){
+    case"A4": w=210; h=297; break;
+    case"Letter": w=216; h=279; break;
+    case"4x6": w=102; h=152; break;
+    case"5x7": w=127; h=178; break;
+    case"8x10": w=203; h=254; break;
+    case"custom": w=parseFloat(document.getElementById("customPageW").value); h=parseFloat(document.getElementById("customPageH").value); break;
+    default: return null;
+  }
+  return {w,h};
+}
+
+// Get photo size in mm
+function getPhotoSize() {
+  let w,h;
+  switch(photoSizeSelect.value){
+    case"35x45": w=35; h=45; break;
+    case"40x50": w=40; h=50; break;
+    case"50x50": w=50; h=50; break;
+    case"custom": w=parseFloat(document.getElementById("customPhotoW").value); h=parseFloat(document.getElementById("customPhotoH").value); break;
+    default: return null;
+  }
+  return {w,h};
+}
+
+// Read file as DataURL
+function readFile(file){
+  return new Promise((res,rej)=>{
+    const fr = new FileReader();
+    fr.onload=()=>res(fr.result);
+    fr.onerror=rej;
+    fr.readAsDataURL(file);
+  });
+}
+
+// Update photo count message
+function updatePhotoCount(){
+  const page=getPageSize();
+  const photo=getPhotoSize();
+  if(!page||!photo){ photoCountMsg.textContent=""; return; }
+  const spacing={topBottom:2, leftRight:3};
+  const cols = Math.floor((page.w-1)/(photo.w+spacing.leftRight));
+  const rows = Math.floor((page.h-1)/(photo.h+spacing.topBottom));
+  const total = cols * rows;
+  photoCountMsg.textContent = `This page can fit ${total} photos (${cols} columns × ${rows} rows)`;
+}
+
+// Generate PDF
+document.getElementById("generateBtn").addEventListener("click", async ()=>{
+  const photoFile = document.getElementById("photoInput").files[0];
+  if(!photoFile){ alert("Select a photo!"); return; }
+  const page = getPageSize();
+  const photo = getPhotoSize();
+  if(!page||!photo){ alert("Invalid page or photo size!"); return; }
+
+  const spacing={topBottom:2, leftRight:3};
+  const drawBorder = borderCheckbox.checked;
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit:"mm", format:[page.w,page.h]});
+  const photoData = await readFile(photoFile);
+
+  const cols = Math.floor((page.w-1)/(photo.w+spacing.leftRight));
+  const rows = Math.floor((page.h-1)/(photo.h+spacing.topBottom));
+
+  const startX = 1; // 1 mm from top-left
+  const startY = 1;
+
+  for(let r=0; r<rows; r++){
+    for(let c=0; c<cols; c++){
+      const x = startX + c*(photo.w+spacing.leftRight);
+      const y = startY + r*(photo.h+spacing.topBottom);
+      doc.addImage(photoData, undefined, x, y, photo.w, photo.h);
+      if(drawBorder){
+        doc.setLineWidth(0.2);
+        doc.rect(x, y, photo.w, photo.h, 'S');
+      }
+    }
+  }
+
+  doc.save("SnapSheet.pdf");
+});
+
+// Update count on input changes
+["photoSizeSelect","customPhotoW","customPhotoH","pageSelect","customPageW","customPageH","borderCheckbox"].forEach(el=>{
+  document.getElementById(el).addEventListener("input", updatePhotoCount);
+});
+
+// Initialize
+updatePhotoCount();
+</script>
+</body>
+</html>
